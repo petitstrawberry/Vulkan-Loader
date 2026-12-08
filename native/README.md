@@ -22,9 +22,13 @@ Set these build inputs to canonical source/tool locations:
 - `LIBCLANG_PATH`: libclang directory for typed export generation.
 
 ```sh
-RUSTFLAGS=-Zdefault-visibility=hidden cargo build --locked --release \
+cargo build --locked --release \
   --manifest-path native/Cargo.toml --target aarch64-unknown-scarlet
 ```
+
+The repository flake builds the same with pinned inputs and stages it as
+`native/bundle.toml` does: `nix build .#scarlet-aarch64` yields
+`lib/libvulkan.so.1`, its `lib/libvulkan.so` link and the licenses.
 
 CMake and Ninja must be on PATH. CMake compiles the upstream C code; Rust
 forwards expose only implemented, correctly typed Vulkan entry points. LLVM
