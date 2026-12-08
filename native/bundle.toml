@@ -4,7 +4,7 @@ kind = "cargo"
 source = "."
 package = "scarlet-vulkan-loader"
 lib = "vulkan"
-architectures = ["aarch64"]
+architectures = ["aarch64", "riscv64"]
 to = "/lib/libvulkan.so.1"
 
 [[layers]]
