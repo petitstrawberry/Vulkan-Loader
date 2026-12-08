@@ -1,8 +1,10 @@
 # Scarlet Native Vulkan loader
 
 This directory links the upstream loader C archive with Scarlet’s normal Rust CRT
-and native libc. The result is a Release AArch64 ELF shared object with Scarlet
-OSABI 83 and SONAME `libvulkan.so.1`; the file is not retagged after linking.
+and native libc. The result is a Release AArch64 or RISC-V 64 ELF shared object
+with Scarlet OSABI 83 and SONAME `libvulkan.so.1`; the file is not retagged after
+linking. Upstream has no RISC-V trampolines for unknown device extension
+functions, so on riscv64 the loader exposes only the functions it knows.
 
 The native platform currently supports offscreen Vulkan and driver-provided
 image sharing. Linux/Apple WSI, executable-path diagnostics, and `dladdr` are not
@@ -26,8 +28,11 @@ cargo build --locked --release \
   --manifest-path native/Cargo.toml --target aarch64-unknown-scarlet
 ```
 
+For RISC-V 64, use `--target riscv64gc-unknown-scarlet`.
+
 The repository flake builds the same with pinned inputs and stages it as
-`native/bundle.toml` does: `nix build .#scarlet-aarch64` yields
+`native/bundle.toml` does: `nix build .#scarlet-aarch64` (or
+`.#scarlet-riscv64`) yields
 `lib/libvulkan.so.1`, its `lib/libvulkan.so` link and the licenses.
 
 CMake and Ninja must be on PATH. CMake compiles the upstream C code; Rust

@@ -24,11 +24,17 @@ fn main() {
         "scarlet",
         "this final link is Native only"
     );
-    assert_eq!(
-        env::var("CARGO_CFG_TARGET_ARCH").unwrap(),
-        "aarch64",
-        "native export ABI currently verified on AArch64"
-    );
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    // The bare-metal triple Clang compiles the C and C++ sources for, its ABI
+    // options, and whether the loader's GAS trampolines exist for it.
+    let (triple, arch_flags, gas): (&str, &[&str], bool) = match arch.as_str() {
+        "aarch64" => ("aarch64-unknown-none-elf", &["-mno-outline-atomics"], true),
+        // Bare-metal Clang defaults to the soft-float lp64 ABI. Upstream has
+        // no RISC-V trampolines, so unknown device extension functions are
+        // unsupported there.
+        "riscv64" => ("riscv64-unknown-none-elf", &["-march=rv64gc", "-mabi=lp64d"], false),
+        _ => panic!("the native loader supports aarch64 and riscv64, not {arch}"),
+    };
     let include = input("DEP_SCARLET_C_INCLUDE").canonicalize().unwrap();
     let native = input("DEP_SCARLET_C_NATIVE").canonicalize().unwrap();
     let headers_source = input("VULKAN_HEADERS_SOURCE_DIR").canonicalize().unwrap();
@@ -62,8 +68,9 @@ fn main() {
         .trim()
         .to_string();
     let flags = format!(
-        "-nostdinc -isystem {resource}/include -isystem {} -D__scarlet__=1 -ffunction-sections -fdata-sections -fPIC -mno-outline-atomics",
-        include.display()
+        "-nostdinc -isystem {resource}/include -isystem {} -D__scarlet__=1 -ffunction-sections -fdata-sections -fPIC {}",
+        include.display(),
+        arch_flags.join(" ")
     );
     let configure = |extra: &str| {
         run(Command::new(&cmake)
@@ -73,7 +80,7 @@ fn main() {
             .arg(&build)
             .args(["-G", "Ninja"])
             .arg(format!(
-                "-DCMAKE_TOOLCHAIN_FILE={}/cmake/aarch64-scarlet.cmake",
+                "-DCMAKE_TOOLCHAIN_FILE={}/cmake/{arch}-scarlet.cmake",
                 native.display()
             ))
             .arg(format!("-DCMAKE_C_COMPILER={}", cc.display()))
@@ -90,11 +97,11 @@ fn main() {
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DSCARLET_STATIC_LOADER=ON",
                 "-DBUILD_TESTS=OFF",
-                "-DUSE_GAS=ON",
                 "-DSYSCONFDIR=/etc",
                 "-DFALLBACK_DATA_DIRS=/share:/usr/share",
                 "-DHAVE_ALLOCA_H=1",
-            ]));
+            ])
+            .arg(format!("-DUSE_GAS={}", if gas { "ON" } else { "OFF" })));
         run(Command::new(&cmake)
             .arg("--build")
             .arg(&build)
@@ -114,7 +121,8 @@ fn main() {
         .collect();
     let mut bindings = bindgen::Builder::default()
         .header(headers.join("include/vulkan/vulkan.h").to_str().unwrap())
-        .clang_arg("--target=aarch64-unknown-none-elf")
+        .clang_arg(format!("--target={triple}"))
+        .clang_args(arch_flags)
         .clang_arg("-nostdinc")
         .clang_arg(format!("-I{}/include", headers.display()))
         .clang_arg(format!("-isystem{resource}/include"))
@@ -178,8 +186,9 @@ fn main() {
         let float_source = native.join(file);
         let float_object = out.join(format!("{file}.o"));
         run(Command::new(&cxx)
+            .arg(format!("--target={triple}"))
+            .args(arch_flags)
             .args([
-                "--target=aarch64-unknown-none-elf",
                 "-O3",
                 "-std=c++23",
                 "-fPIC",
@@ -187,7 +196,6 @@ fn main() {
                 "-nostdinc++",
                 "-fno-exceptions",
                 "-fno-rtti",
-                "-mno-outline-atomics",
                 "-ffunction-sections",
                 "-fdata-sections",
                 "-D__scarlet__=1",
